@@ -66,6 +66,8 @@ type Runner struct {
 	voiceMobile  bool      // the last voice round found a mobile network
 
 	destKey destKey // see dest.go
+
+	wake *wakeState // an episode after a wake or a dead start; see wake.go
 }
 
 type physIface struct {
@@ -170,6 +172,10 @@ func (r *Runner) loop(ctx context.Context) {
 	r.goInterfaces("post")
 	runCommands(r.log, "post", postCommands())
 	runCommands(r.log, "dnsflood", dnsFloodCommands())
+	// Before the rounds below, which may run for minutes: a dead start is the
+	// moment to look, and a machine may sleep while they run.
+	r.startWake(ctx, "start", 0)
+	go r.watchWake(ctx)
 	r.probeRound(ctx)
 	r.maybeReach(ctx)
 	r.maybeVoice(ctx)
