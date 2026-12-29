@@ -7,6 +7,8 @@
 // serves duplicated UDP, and a call rides both channels at once. entries=
 // (v1.07): further entries of the cascade to the same relay, host:port by
 // commas; the core keeps a path per entry and leaves a silent one by itself.
+// apart=1 (v1.09): the entries may lead to different relays, so the core keeps
+// a call on one of them.
 package naive
 
 import (
@@ -30,6 +32,9 @@ type Link struct {
 	// Entries are entries= on a hikkari+v1:// link (v1.07): further entries
 	// of the cascade, host:port, in the link's order after Host:Port.
 	Entries []string
+	// Apart is apart=1 beside entries= (v1.09): the entries may lead to
+	// different relays.
+	Apart bool
 }
 
 func Parse(u *url.URL) (Link, error) {
@@ -65,7 +70,7 @@ func Parse(u *url.URL) (Link, error) {
 		return l, fmt.Errorf("naive: неверные параметры ссылки")
 	}
 	for key, values := range q {
-		known := key == "sni" || key == "hikkari-node" || (l.Hikkari && (key == "dup" || key == "egress" || key == "entries"))
+		known := key == "sni" || key == "hikkari-node" || (l.Hikkari && (key == "dup" || key == "egress" || key == "entries" || key == "apart"))
 		if !known || len(values) != 1 {
 			return l, fmt.Errorf("naive: неподдерживаемые параметры ссылки")
 		}
@@ -89,6 +94,16 @@ func Parse(u *url.URL) (Link, error) {
 			}
 			l.Entries = append(l.Entries, e)
 		}
+	}
+	switch q.Get("apart") {
+	case "":
+	case "1":
+		l.Apart = true
+	default:
+		return l, fmt.Errorf("naive: неверный параметр apart")
+	}
+	if l.Apart && len(l.Entries) == 0 {
+		return l, fmt.Errorf("naive: apart без entries")
 	}
 	l.ServerName = q.Get("sni")
 	if l.ServerName == "" {
@@ -118,6 +133,9 @@ func (l Link) Outbound() map[string]interface{} {
 				entries = append(entries, map[string]interface{}{"server": host, "server_port": n})
 			}
 			o["entries"] = entries
+			if l.Apart {
+				o["entries_apart"] = true
+			}
 		}
 		return o
 	}
@@ -150,6 +168,9 @@ func (l Link) URI() string {
 	}
 	if l.Hikkari && len(l.Entries) > 0 {
 		q.Set("entries", strings.Join(l.Entries, ","))
+		if l.Apart {
+			q.Set("apart", "1")
+		}
 	}
 	u.RawQuery = q.Encode()
 	return u.String()
@@ -180,6 +201,12 @@ func FromOutbound(o map[string]interface{}, label string) (Link, error) {
 				return l, fmt.Errorf("naive: настройки профиля не помещаются в ссылку")
 			}
 			l.Entries = entries
+		case "entries_apart":
+			apart, ok := o["entries_apart"].(bool)
+			if !l.Hikkari || !ok || apart && o["entries"] == nil {
+				return l, fmt.Errorf("naive: настройки профиля не помещаются в ссылку")
+			}
+			l.Apart = apart
 		default:
 			return l, fmt.Errorf("naive: настройки профиля не помещаются в ссылку")
 		}
