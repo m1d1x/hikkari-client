@@ -125,3 +125,36 @@ func TestHikkariEntriesLink(t *testing.T) {
 		t.Fatal("a naive profile kept entries")
 	}
 }
+
+// v1.09: apart=1 says the entries may lead to different relays; the core is
+// told so, and a profile goes back to the same link.
+func TestHikkariEntriesApartLink(t *testing.T) {
+	raw := "hikkari+v1://hikkari:k@179.253.75.148:443?apart=1&dup=1&entries=203.0.113.9%3A8443&sni=vm.example#Hikkari"
+	u, _ := url.Parse(raw)
+	l, err := Parse(u)
+	if err != nil || !l.Apart {
+		t.Fatalf("%+v %v", l, err)
+	}
+	o := l.Outbound()
+	if o["entries_apart"] != true {
+		t.Fatalf("outbound %#v", o)
+	}
+	back, err := FromOutbound(o, l.Label)
+	if err != nil || back.URI() != raw {
+		t.Fatalf("back %s, %v; want %s", back.URI(), err, raw)
+	}
+	plain, _ := url.Parse("hikkari+v1://hikkari:k@179.253.75.148:443?entries=203.0.113.9%3A8443")
+	if l, err := Parse(plain); err != nil || l.Apart || l.Outbound()["entries_apart"] != nil {
+		t.Fatalf("entries of one relay are apart: %+v %v", l, err)
+	}
+	for _, bad := range []string{
+		"hikkari+v1://hikkari:k@179.253.75.148:443?apart=1",
+		"hikkari+v1://hikkari:k@179.253.75.148:443?entries=203.0.113.9%3A443&apart=2",
+		"naive+https://u:k@179.253.75.148:443?apart=1",
+	} {
+		u, _ := url.Parse(bad)
+		if _, err := Parse(u); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}
